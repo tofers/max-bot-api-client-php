@@ -55,7 +55,18 @@ class Api
 
     public const string LIBRARY_VERSION = '1.8.1';
 
+
     public const string API_VERSION = '1.2.5';
+    private const array DEFAULT_GUZZLE_CONFIG = [
+        'timeout' => 10,
+        'connect_timeout' => 5,
+        'read_timeout' => 10,
+        'headers' => ['User-Agent' => 'max-bot-api-client-php/' . self::LIBRARY_VERSION . ' PHP/' . PHP_VERSION],
+        'verify' => false
+    ];
+    
+    private const string API_BASE_URL = 'https://platform-api2.max.ru';
+
 
     private const string METHOD_GET = 'GET';
     private const string METHOD_POST = 'POST';
@@ -98,6 +109,7 @@ class Api
      * @param ClientApiInterface|null $client Http api client.
      * @param ModelFactory|null $modelFactory The model factory.
      * @param LoggerInterface|null $logger PSR LoggerInterface.
+     * @param array<string, mixed>|null $guzzleConfig Additional configuration for the default Guzzle HTTP client.
      *
      * @throws InvalidArgumentException
      */
@@ -106,6 +118,7 @@ class Api
         ?ClientApiInterface $client = null,
         ?ModelFactory $modelFactory = null,
         ?LoggerInterface $logger = null,
+        ?array $guzzleConfig = null,
     ) {
         if (empty($accessToken) && $client === null) {
             throw new InvalidArgumentException('You must provide either an access token or a client.');
@@ -121,12 +134,10 @@ class Api
                 );
             }
 
-            $guzzle = new \GuzzleHttp\Client([
-                'timeout' => 10,
-                'connect_timeout' => 5,
-                'read_timeout' => 10,
-                'headers' => ['User-Agent' => 'max-bot-api-client-php/' . self::LIBRARY_VERSION . ' PHP/' . PHP_VERSION],
-            ]);
+            $finalGuzzleConfig = $guzzleConfig !== null
+                ? array_merge(self::DEFAULT_GUZZLE_CONFIG, $guzzleConfig)
+                : self::DEFAULT_GUZZLE_CONFIG;
+            $guzzle = new \GuzzleHttp\Client($finalGuzzleConfig);
             $httpFactory = new \GuzzleHttp\Psr7\HttpFactory();
             $client = new Client(
                 $accessToken,
