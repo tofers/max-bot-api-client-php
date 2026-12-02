@@ -37,8 +37,8 @@ use Psr\Log\LoggerInterface;
 final class ClientTest extends TestCase
 {
     private const string FAKE_TOKEN = '12345:abcdef';
-    private const string API_VERSION = '0.0.6';
-    private const string API_BASE_URL = 'https://platform-api.max.ru';
+    private const string API_VERSION = '1.2.5';
+    private const string API_BASE_URL = 'https://platform-api2.max.ru';
 
     private MockObject&ClientInterface $httpClientMock;
     private MockObject&RequestFactoryInterface $requestFactoryMock;
@@ -128,6 +128,21 @@ final class ClientTest extends TestCase
         // Execute and assert
         $result = $this->client->request('GET', $uri);
         $this->assertSame($responsePayload, $result);
+    }
+
+    #[Test]
+    public function requestNormalizesHttpMethodToUpperCase(): void
+    {
+        $this->requestFactoryMock
+            ->expects($this->once())
+            ->method('createRequest')
+            ->with('GET', $this->anything())
+            ->willReturn($this->requestMock);
+
+        $this->responseMock->method('getStatusCode')->willReturn(200);
+        $this->streamMock->method('__toString')->willReturn('{"id":987}');
+
+        $this->assertSame(['id' => 987], $this->client->request('get', '/me'));
     }
 
     #[Test]

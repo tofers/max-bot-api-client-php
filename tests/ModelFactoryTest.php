@@ -27,7 +27,12 @@ use BushlanovDev\MaxMessengerBot\Models\Attachments\Payloads\ShareAttachmentRequ
 use BushlanovDev\MaxMessengerBot\Models\Attachments\PhotoAttachment;
 use BushlanovDev\MaxMessengerBot\Models\Attachments\ShareAttachment;
 use BushlanovDev\MaxMessengerBot\Models\BotCommand;
+use BushlanovDev\MaxMessengerBot\Models\BotCommandsInfo;
 use BushlanovDev\MaxMessengerBot\Models\BotInfo;
+use BushlanovDev\MaxMessengerBot\Models\Markup\QuoteMarkup;
+use BushlanovDev\MaxMessengerBot\Models\CommentLinkedMessage;
+use BushlanovDev\MaxMessengerBot\Models\CommentMessage;
+use BushlanovDev\MaxMessengerBot\Models\CommentMessageBody;
 use BushlanovDev\MaxMessengerBot\Models\Chat;
 use BushlanovDev\MaxMessengerBot\Models\ChatList;
 use BushlanovDev\MaxMessengerBot\Models\ChatMember;
@@ -42,8 +47,12 @@ use BushlanovDev\MaxMessengerBot\Models\Recipient;
 use BushlanovDev\MaxMessengerBot\Models\Result;
 use BushlanovDev\MaxMessengerBot\Models\Subscription;
 use BushlanovDev\MaxMessengerBot\Models\UpdateList;
+use BushlanovDev\MaxMessengerBot\Models\Updates\BotAdminPermissionsChangedUpdate;
 use BushlanovDev\MaxMessengerBot\Models\Updates\BotStartedUpdate;
 use BushlanovDev\MaxMessengerBot\Models\Updates\ChatTitleChangedUpdate;
+use BushlanovDev\MaxMessengerBot\Models\Updates\CommentCreatedUpdate;
+use BushlanovDev\MaxMessengerBot\Models\Updates\CommentEditedUpdate;
+use BushlanovDev\MaxMessengerBot\Models\Updates\CommentRemovedUpdate;
 use BushlanovDev\MaxMessengerBot\Models\Updates\MessageChatCreatedUpdate;
 use BushlanovDev\MaxMessengerBot\Models\Updates\MessageCreatedUpdate;
 use BushlanovDev\MaxMessengerBot\Models\UploadEndpoint;
@@ -61,6 +70,11 @@ use Psr\Log\LoggerInterface;
 #[CoversClass(ModelFactory::class)]
 #[UsesClass(BotInfo::class)]
 #[UsesClass(BotCommand::class)]
+#[UsesClass(BotCommandsInfo::class)]
+#[UsesClass(CommentMessage::class)]
+#[UsesClass(CommentMessageBody::class)]
+#[UsesClass(CommentLinkedMessage::class)]
+#[UsesClass(QuoteMarkup::class)]
 #[UsesClass(Result::class)]
 #[UsesClass(Subscription::class)]
 #[UsesClass(ArrayOf::class)]
@@ -102,6 +116,10 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(LocationAttachment::class)]
 #[UsesClass(InlineKeyboardAttachment::class)]
 #[UsesClass(KeyboardPayload::class)]
+#[UsesClass(CommentCreatedUpdate::class)]
+#[UsesClass(CommentEditedUpdate::class)]
+#[UsesClass(CommentRemovedUpdate::class)]
+#[UsesClass(BotAdminPermissionsChangedUpdate::class)]
 final class ModelFactoryTest extends TestCase
 {
     private ModelFactory $factory;
@@ -169,6 +187,75 @@ final class ModelFactoryTest extends TestCase
         $this->assertSame('start', $botInfo->commands[0]->name);
         $this->assertInstanceOf(BotCommand::class, $botInfo->commands[1]);
         $this->assertSame('help', $botInfo->commands[1]->name);
+    }
+
+    #[Test]
+    public function createBotCommandsInfoHydratesCommands(): void
+    {
+        $botCommands = $this->factory->createBotCommandsInfo([
+            'commands' => [
+                ['name' => 'start', 'description' => 'Start the bot'],
+                ['name' => 'help', 'description' => null],
+            ],
+        ]);
+
+        $this->assertInstanceOf(BotCommandsInfo::class, $botCommands);
+        $this->assertCount(2, $botCommands->commands);
+        $this->assertInstanceOf(BotCommand::class, $botCommands->commands[0]);
+        $this->assertSame('start', $botCommands->commands[0]->name);
+        $this->assertNull($botCommands->commands[1]->description);
+    }
+
+    #[Test]
+    public function createCommentMessageHydratesBodyMarkupAndLink(): void
+    {
+        $comment = $this->factory->createCommentMessage([
+            'timestamp' => 1,
+            'recipient' => ['chat_type' => 'channel', 'chat_id' => -100, 'post_id' => 'mid.post'],
+            'body' => [
+                'mid' => 'mid.comment',
+                'seq' => 3,
+                'text' => 'Quoted reply',
+                'markup' => [['type' => 'quote', 'from' => 0, 'length' => 6]],
+            ],
+            'sender' => ['user_id' => 42, 'first_name' => 'Anna', 'is_bot' => false],
+            'link' => [
+                'type' => 'reply',
+                'message' => [
+                    'mid' => 'mid.parent',
+                    'seq' => 2,
+                    'text' => 'Parent',
+                    'markup' => [['type' => 'strong', 'from' => 0, 'length' => 6]],
+                ],
+            ],
+        ]);
+
+        $this->assertInstanceOf(CommentMessage::class, $comment);
+        $this->assertSame('mid.post', $comment->recipient->postId);
+        $this->assertSame('Quoted reply', $comment->body->text);
+        $this->assertInstanceOf(QuoteMarkup::class, $comment->body->markup[0]);
+        $this->assertSame(42, $comment->sender?->userId);
+        $this->assertInstanceOf(CommentLinkedMessage::class, $comment->link);
+        $this->assertInstanceOf(StrongMarkup::class, $comment->link->message->markup[0]);
+        $this->assertNull($comment->stat);
+    }
+
+    #[Test]
+    public function createCommentMessagesAndSendResponseUnwrapComments(): void
+    {
+        $data = [
+            'timestamp' => 1,
+            'recipient' => ['chat_type' => 'channel', 'chat_id' => -100],
+            'body' => ['mid' => 'mid.comment', 'seq' => 1],
+        ];
+
+        $list = $this->factory->createCommentMessages(['messages' => [$data, $data]]);
+        $sent = $this->factory->createCommentMessageFromSendResponse(['message' => $data]);
+
+        $this->assertCount(2, $list);
+        $this->assertContainsOnlyInstancesOf(CommentMessage::class, $list);
+        $this->assertSame([], $this->factory->createCommentMessages([]));
+        $this->assertSame('mid.comment', $sent->body->mid);
     }
 
     #[Test]
@@ -327,6 +414,45 @@ final class ModelFactoryTest extends TestCase
         $this->assertInstanceOf(Chat::class, $chat);
         $this->assertInstanceOf(Image::class, $chat->icon);
         $this->assertInstanceOf(UserWithPhoto::class, $chat->dialogWithUser);
+    }
+
+    #[Test]
+    public function createUpdateHandlesCommentAndBotPermissionUpdates(): void
+    {
+        $comment = [
+            'timestamp' => 1,
+            'body' => ['mid' => 'mid.comment', 'seq' => 1, 'text' => 'Nice post'],
+            'recipient' => ['chat_type' => 'channel', 'chat_id' => -100, 'post_id' => 'mid.post'],
+        ];
+
+        $created = $this->factory->createUpdate(['update_type' => 'comment_created', 'timestamp' => 1, 'message' => $comment]);
+        $edited = $this->factory->createUpdate(['update_type' => 'comment_edited', 'timestamp' => 2, 'message' => $comment]);
+        $removed = $this->factory->createUpdate([
+            'update_type' => 'comment_removed',
+            'timestamp' => 3,
+            'message_id' => 'mid.comment',
+            'chat_id' => -100,
+            'user_id' => 42,
+            'post_id' => 'mid.post',
+        ]);
+        $permissions = $this->factory->createUpdate([
+            'update_type' => 'bot_admin_permissions_changed',
+            'timestamp' => 4,
+            'chat_id' => -100,
+            'user_id' => 42,
+            'bot_id' => 7,
+            'is_channel' => true,
+            'is_admin' => true,
+            'permissions' => ['read_all_messages', 'write'],
+        ]);
+
+        $this->assertInstanceOf(CommentCreatedUpdate::class, $created);
+        $this->assertSame('Nice post', $created->message->body?->text);
+        $this->assertInstanceOf(CommentEditedUpdate::class, $edited);
+        $this->assertInstanceOf(CommentRemovedUpdate::class, $removed);
+        $this->assertSame('mid.post', $removed->postId);
+        $this->assertInstanceOf(BotAdminPermissionsChangedUpdate::class, $permissions);
+        $this->assertSame([ChatAdminPermission::ReadAllMessages, ChatAdminPermission::Write], $permissions->permissions);
     }
 
     #[Test]
@@ -781,6 +907,169 @@ final class ModelFactoryTest extends TestCase
         $this->assertInstanceOf($expectedClass, $attachment);
 
         $assertionCallback($this, $attachment);
+    }
+
+    #[Test]
+    public function createUpdateTurnsPayloadThatDoesNotFitTheModelIntoLogicException(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())
+            ->method('warning')
+            ->with($this->stringStartsWith('Failed to parse update of type bot_started: '));
+        $factory = new ModelFactory($logger);
+
+        try {
+            // `user` is required by BotStartedUpdate
+            $factory->createUpdate(['update_type' => 'bot_started', 'timestamp' => 1, 'chat_id' => 123]);
+            $this->fail('LogicException expected');
+        } catch (LogicException $e) {
+            $this->assertInstanceOf(\TypeError::class, $e->getPrevious());
+        }
+    }
+
+    #[Test]
+    public function createUpdateListSkipsUpdatesThatDoNotFitTheirModel(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->exactly(2))->method('warning');
+        $factory = new ModelFactory($logger);
+
+        $updateList = $factory->createUpdateList([
+            'updates' => [
+                // TypeError: a required field is missing
+                ['update_type' => 'bot_started', 'timestamp' => 1, 'chat_id' => 123],
+                // ValueError: an enum value the library does not know yet
+                [
+                    'update_type' => 'message_created',
+                    'timestamp' => 2,
+                    'message' => [
+                        'timestamp' => 2,
+                        'body' => ['mid' => 'mid.1', 'seq' => 1],
+                        'recipient' => ['chat_type' => 'some_new_chat_type'],
+                    ],
+                ],
+                [
+                    'update_type' => 'message_created',
+                    'timestamp' => 3,
+                    'message' => [
+                        'timestamp' => 3,
+                        'body' => ['mid' => 'mid.2', 'seq' => 2],
+                        'recipient' => ['chat_type' => 'dialog'],
+                    ],
+                ],
+            ],
+            'marker' => 7,
+        ]);
+
+        $this->assertCount(1, $updateList->updates);
+        $this->assertInstanceOf(MessageCreatedUpdate::class, $updateList->updates[0]);
+        $this->assertSame(7, $updateList->marker);
+    }
+
+    #[Test]
+    public function createUpdateListSkipsCommentAndBotPermissionUpdatesThatDoNotFit(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->exactly(4))->method('warning');
+        $factory = new ModelFactory($logger);
+
+        $updateList = $factory->createUpdateList([
+            'updates' => [
+                // TypeError: required `message` is missing
+                ['update_type' => 'comment_created', 'timestamp' => 1],
+                // TypeError: required `message` is missing
+                ['update_type' => 'comment_edited', 'timestamp' => 2],
+                // TypeError: required `chat_id` is missing
+                ['update_type' => 'comment_removed', 'timestamp' => 3, 'message_id' => 'mid.c'],
+                // ValueError: unknown permission value
+                [
+                    'update_type' => 'bot_admin_permissions_changed',
+                    'timestamp' => 4,
+                    'chat_id' => -100,
+                    'user_id' => 50,
+                    'bot_id' => 999,
+                    'is_channel' => true,
+                    'is_admin' => true,
+                    'permissions' => ['not_a_permission'],
+                ],
+                // valid comment_removed survives
+                [
+                    'update_type' => 'comment_removed',
+                    'timestamp' => 5,
+                    'message_id' => 'mid.ok',
+                    'chat_id' => -100,
+                    'user_id' => 50,
+                    'post_id' => 'mid.post',
+                ],
+            ],
+            'marker' => 9,
+        ]);
+
+        $this->assertCount(1, $updateList->updates);
+        $this->assertInstanceOf(CommentRemovedUpdate::class, $updateList->updates[0]);
+        $this->assertSame('mid.ok', $updateList->updates[0]->messageId);
+        $this->assertSame(9, $updateList->marker);
+    }
+
+    public static function nonArrayPayloadProvider(): array
+    {
+        return [
+            'string' => ['123'],
+            'integer' => [42],
+            'null' => [null],
+            'float' => [3.14],
+            'boolean' => [true],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('nonArrayPayloadProvider')]
+    public function createUpdateTurnsNonArrayPayloadIntoLogicException(mixed $payload): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())
+            ->method('warning')
+            ->with(
+                'Failed to parse update: expected JSON object, got ' . get_debug_type($payload),
+                ['payload' => $payload],
+            );
+        $factory = new ModelFactory($logger);
+
+        try {
+            $factory->createUpdate($payload);
+            $this->fail('LogicException expected');
+        } catch (LogicException $e) {
+            $this->assertNull($e->getPrevious());
+        }
+    }
+
+    #[Test]
+    public function createUpdateListSkipsNonArrayElements(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->exactly(2))->method('warning');
+        $factory = new ModelFactory($logger);
+
+        $updateList = $factory->createUpdateList([
+            'updates' => [
+                'junk',
+                41,
+                [
+                    'update_type' => 'message_created',
+                    'timestamp' => 3,
+                    'message' => [
+                        'timestamp' => 3,
+                        'body' => ['mid' => 'mid.2', 'seq' => 2],
+                        'recipient' => ['chat_type' => 'dialog'],
+                    ],
+                ],
+            ],
+            'marker' => 9,
+        ]);
+
+        $this->assertCount(1, $updateList->updates);
+        $this->assertInstanceOf(MessageCreatedUpdate::class, $updateList->updates[0]);
+        $this->assertSame(9, $updateList->marker);
     }
 
     #[Test]

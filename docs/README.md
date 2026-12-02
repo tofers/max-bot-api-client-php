@@ -4,13 +4,14 @@
     - [Инициализация бота](#Инициализация-бота)
 - [Информация о боте](#Информация-о-боте)
     - `GET /me` (`getBotInfo`) - [*Получение информации о боте.*](#Получение-информации-о-боте)
-    - `PATCH /me` (`editBotInfo`) - [*Редактирование информации о боте.*](#Редактирование-информации-о-боте)
+    - `PATCH /me/commands` (`editBotCommands`) - [*Редактирование команд бота.*](#Редактирование-команд-бота)
+    - ~~`PATCH /me` (`editBotInfo`)~~ - [*Редактирование информации о боте.*](#Редактирование-информации-о-боте-deprecated) (deprecated)
 - [Чаты](#Чаты)
-    - `GET /chats` (`getChats`) - [*Получение списка всех чатов бота.*](#Получение-списка-всех-чатов-бота)
-    - `GET /chats/{chatLink}` (`getChatByLink`) - [*Получение информации о чате по ссылке.*](#Получение-информации-о-чате-по-ссылке)
+    - ~~`GET /chats` (`getChats`)~~ - [*Получение списка всех чатов бота.*](#Получение-списка-всех-чатов-бота-deprecated) (deprecated)
+    - ~~`GET /chats/{chatLink}` (`getChatByLink`)~~ - [*Получение информации о чате по ссылке.*](#Получение-информации-о-чате-по-ссылке-deprecated) (deprecated)
     - `GET /chats/{chatId}` (`getChat`) - [*Получение информации о чате по ID.*](#Получение-информации-о-чате-по-ID)
     - `PATCH /chats/{chatId}` (`editChat`) - [*Редактирование информации о чате.*](#Редактирование-информации-о-чате)
-    - `DELETE /chats/{chatId}` (`deleteChat`) - [*Удаление чата.*](#Удаление-чата)
+    - ~~`DELETE /chats/{chatId}` (`deleteChat`)~~ - [*Удаление чата.*](#Удаление-чата-deprecated) (deprecated)
     - `POST /chats/{chatId}/actions` (`sendAction`) - [*Отправка действия в чат (например, "печатает...").*](#Отправка-действия-в-чат)
     - `GET /chats/{chatId}/pin` (`getPinnedMessage`) - [*Получение закрепленного сообщения.*](#Получение-закрепленного-сообщения)
     - `PUT /chats/{chatId}/pin` (`pinMessage`) - [*Закрепление сообщения.*](#Закрепление-сообщения)
@@ -21,7 +22,7 @@
     - `POST /chats/{chatId}/members/admins` (`addAdmin`) - [*Назначение администраторов чата.*](#Назначение-администраторов-чата)
     - `DELETE /chats/{chatId}/members/admins/{userId}` (`deleteAdmins`) - [*Снятие прав администратора.*](#Снятие-прав-администратора)
     - `GET /chats/{chatId}/members` (`getMembers`) - [*Получение участников чата.*](#Получение-участников-чата)
-    - `POST /chats/{chatId}/members` (`addMembers`) - [*Добавление участников в чат.*](#Добавление-участников-в-чат)
+    - ~~`POST /chats/{chatId}/members` (`addMembers`)~~ - [*Добавление участников в чат.*](#Добавление-участников-в-чат-deprecated) (deprecated)
     - `DELETE /chats/{chatId}/members` (`deleteMember`) -[*Удаление участника из чата.*](#Удаление-участника-из-чата)
 - [Получение обновлений](#Получение-обновлений)
     - `GET /subscriptions` (`getSubscriptions`) - [*Получение списка Webhook-подписок.*](#Получение-списка-Webhook-подписок)
@@ -39,6 +40,14 @@
     - `GET /messages/{messageId}` (`getMessageById`) - [*Получение сообщения по ID.*](#Получение-сообщения-по-ID)
     - `GET /videos/{videoToken}` (`getVideoAttachmentDetails`) - [*Получение детальной информации о видео.*](#Получение-детальной-информации-о-видео)
     - `POST /answers` (`answerOnCallback`) - [*Ответ на нажатие callback-кнопки.*](#Ответ-на-нажатие-callback-кнопки)
+- [Комментарии](#Комментарии)
+    - `GET /messages/{messageId}/comments` (`getComments`) - [*Получение комментариев к посту.*](#Получение-комментариев-к-посту)
+    - `GET /messages/{messageId}/comments/{commentId}` (`getCommentById`) - [*Получение комментария по ID.*](#Получение-комментария-по-ID)
+    - `POST /messages/{messageId}/comments` (`sendComment`) - [*Отправка комментария.*](#Отправка-комментария)
+    - `PUT /messages/{messageId}/comments` (`editComment`) - [*Редактирование комментария.*](#Редактирование-комментария)
+    - `DELETE /messages/{messageId}/comments` (`deleteComment`) - [*Удаление комментария.*](#Удаление-комментария)
+- [Мини-приложения](#Мини-приложения)
+    - [Проверка данных мини-приложения](#Проверка-данных-мини-приложения)
 - [Laravel](#Laravel)
     - [Регистрация пакета](#Регистрация-пакета)
     - [Настройка](#Настройка)
@@ -89,22 +98,22 @@ $guzzle = new \GuzzleHttp\Client([
     'connect_timeout' => 5,
     'read_timeout' => 10,
     'headers' => ['User-Agent' => 'max-bot-api-client-php'],
-    // 'verify' => false, либо путь до сертификата  '/path/to/cert.pem'
+    // 'verify' => false, // Отключить проверку либо путь до сертификата '/path/to/cert.pem'
 ]);
+
 $httpFactory = new \GuzzleHttp\Psr7\HttpFactory();
+
 $client = new \BushlanovDev\MaxMessengerBot\Client(
-    $accessToken,
-    $guzzle,
-    $httpFactory,
-    $httpFactory,
-    'https://platform-api2.max.ru',
+    accessToken: 'YOUR_BOT_API_TOKEN',
+    httpClient: $guzzle,
+    requestFactory: $httpFactory,
+    streamFactory: $httpFactory,
+    baseUrl: BushlanovDev\MaxMessengerBot\Api::API_BASE_URL,
 );
 
-$api = new Api(
-    accessToken: 'YOUR_BOT_API_TOKEN',
+$api = new BushlanovDev\MaxMessengerBot\Api(
     client: $client,
-    modelFactory: new ModelFactory(),
-    logger: new YourPsrLogger(),
+    modelFactory: new BushlanovDev\MaxMessengerBot\ModelFactory(),
 );
 ```
 
@@ -119,7 +128,22 @@ $api = new Api(
 $botInfo = $api->getBotInfo();
 ```
 
-### Редактирование информации о боте
+### Редактирование команд бота
+
+Задаёт команды, которые пользователь видит подсказками, когда набирает «/». Не больше 32 команд, описание команды
+необязательно.
+
+```php
+$botCommands = $api->editBotCommands([
+    new BotCommand('start', 'Начать'),
+    new BotCommand('help', 'Помощь'),
+]);
+```
+
+### Редактирование информации о боте (deprecated)
+
+API больше не принимает `PATCH /me` и отвечает `Path /me is not recognized`. Команды задаются методом
+[`editBotCommands`](#Редактирование-команд-бота), имя, описание и аватар бота — на платформе MAX для партнёров.
 
 Обратите внимание, что данный метод отправляется PATCH запросом. Это значит, что будут обновлены только переданные
 поля.  
@@ -136,7 +160,9 @@ $botInfo = $api->editBotInfo(
 
 ## Чаты
 
-### Получение списка всех чатов бота
+### Получение списка всех чатов бота (deprecated)
+
+С июня 2026 API не поддерживает `GET /chats`. Идентификаторы чатов собирайте из событий `bot_added` и `bot_started`.
 
 Возвращает информацию о чатах, в которых участвовал бот. 
 Результат включает список чатов и маркер для перехода к следующей странице.
@@ -148,7 +174,9 @@ $chats = $api->getChats(
 );
 ```
 
-### Получение информации о чате по ссылке
+### Получение информации о чате по ссылке (deprecated)
+
+Метода `GET /chats/{chatLink}` нет в документации и схеме Bot API с версии 0.0.33.
 
 Возвращает информацию о чате по его публичной ссылке, либо информацию о диалоге с пользователем по его username.
 
@@ -175,7 +203,9 @@ $chat = $api->editChat(
 );
 ```
 
-### Удаление чата
+### Удаление чата (deprecated)
+
+Метода `DELETE /chats/{chatId}` нет в документации и схеме Bot API с версии 0.0.33.
 
 ```php
 $api->deleteChat(12345);
@@ -261,7 +291,10 @@ $api->deleteAdmin(
 $chatMemberList = $api->getMembers(12345);
 ```
 
-### Добавление участников в чат
+### Добавление участников в чат (deprecated)
+
+С 9 сентября 2026 метод `POST /chats/{chatId}/members` ограничен, 30 сентября 2026 его удаляют. Готовой замены в API
+нет.
 
 ```php
 $api->addMembers(
@@ -440,7 +473,109 @@ $api->answerOnCallback(
     link: null,                        // Ссылка на сообщение (необязательно)
     format: null,                      // Формат сообщения Markdown или HTML (необязательно)
     notify: true,                      // Заполните это, если хотите просто отправить одноразовое уведомление пользователю (необязательно)
+    disableLinkPreview: false,         // Не генерировать превью ссылок в новом тексте (необязательно)
 );
+```
+
+## Комментарии
+
+Комментарии оставляют к постам в каналах. В отличие от сообщений, у комментария нет вложений и публичной ссылки.
+Для некоторых методов бот должен быть администратором канала с нужными правами. События `comment_created`,
+`comment_edited` и `comment_removed` приходят, только если у бота есть право `read_all_messages`.
+
+### Получение комментариев к посту
+
+Возвращает комментарии к посту, начиная с последнего.
+
+```php
+$comments = $api->getComments(
+    messageId: 'mid.post',               // Идентификатор поста
+    commentIds: ['mid.1', 'mid.2'],      // Идентификаторы нужных комментариев (необязательно)
+    before: 1678886400000,               // Комментарии до этого времени (необязательно)
+    after: 1678880000000,                // Комментарии после этого времени (необязательно)
+    count: 50,                           // Максимальное количество комментариев в ответе, 1-100 (необязательно)
+);
+```
+
+### Получение комментария по ID
+
+```php
+$comment = $api->getCommentById('mid.post', 'mid.comment');
+```
+
+### Отправка комментария
+
+```php
+$comment = $api->sendComment(
+    messageId: 'mid.post',               // Идентификатор поста
+    text: 'Спасибо за пост!',            // Текст комментария
+    format: MessageFormat::Markdown,     // Формат текста Markdown или HTML (необязательно)
+    link: new MessageLink(MessageLinkType::Reply, 'mid.comment'), // Ответ на другой комментарий (необязательно)
+    disableLinkPreview: false,           // Не генерировать превью ссылок (необязательно)
+);
+```
+
+### Редактирование комментария
+
+```php
+$result = $api->editComment(
+    messageId: 'mid.post',
+    commentId: 'mid.comment',
+    text: 'Исправленный текст',
+);
+```
+
+### Удаление комментария
+
+```php
+$result = $api->deleteComment('mid.post', 'mid.comment');
+```
+
+## Мини-приложения
+
+### Проверка данных мини-приложения
+
+Мини-приложение передаёт на ваш сервер строку `window.WebApp.initData`. Перед тем как доверять
+пользователю из неё, проверьте подпись токеном бота
+([документация MAX](https://dev.max.ru/docs/webapps/validation)):
+
+```php
+use BushlanovDev\MaxMessengerBot\Exceptions\SecurityException;
+use BushlanovDev\MaxMessengerBot\WebApp\InitDataValidator;
+
+$validator = new InitDataValidator('YOUR_BOT_API_TOKEN');
+
+try {
+    $data = $validator->validate($initData); // по умолчанию данные действительны сутки
+    // $validator->validate($initData, maxAge: 3600); — свой срок; maxAge: null — без проверки срока
+} catch (SecurityException $e) {
+    // подпись не сошлась, поле повторяется, нет auth_date или данные устарели
+}
+
+$data->user?->id;       // пользователь (InitDataUser): id, firstName, lastName, username, languageCode, photoUrl
+$data->chat?->type;     // чат, из которого открыто приложение (InitDataChat): id, type (ChatType)
+$data->startParam;      // параметр ссылки ?startapp=...
+$data->queryId;         // идентификатор сессии
+$data->ip;              // IP-адрес пользователя
+$data->authDate;        // время подписи, Unix time
+$data->fields;          // все подписанные поля как пришли
+```
+
+Исключение бросается, только если данным нельзя доверять. Если MAX изменит формат подписанных
+данных — например, добавит поле или новый тип чата, — валидация не упадёт: то, что не удалось
+разобрать, станет `null`, а исходные значения останутся в `$data->fields`.
+
+Пока мини-приложение открыто, `initData` не обновляется. Проверьте данные при входе и дальше
+работайте со своей сессией — или передайте больший `maxAge`.
+
+В Laravel валидатор берёт токен из `maxbot.access_token`:
+
+```php
+public function profile(Request $request, InitDataValidator $validator)
+{
+    $data = $validator->validate($request->header('X-Max-Init-Data', ''));
+    // ...
+}
 ```
 
 ## Laravel
@@ -473,7 +608,55 @@ php artisan vendor:publish --provider="BushlanovDev\MaxMessengerBot\Laravel\MaxB
 ```env
 MAXBOT_ACCESS_TOKEN=your_bot_access_token_here
 MAXBOT_WEBHOOK_SECRET=your_webhook_secret_here
+
+# Необязательные настройки
+MAXBOT_LOGGING_ENABLED=true
+MAXBOT_LOGGING_CHANNEL=maxbot
 ```
+
+#### Переменные окружения
+
+| Переменная | Конфиг-ключ | По умолчанию | Описание |
+|---|---|---|---|
+| `MAXBOT_ACCESS_TOKEN` | `access_token` | — | Токен бота из @MasterBot (**обязателен**) |
+| `MAXBOT_WEBHOOK_SECRET` | `webhook_secret` | `null` | Секрет для проверки подписи webhook-запросов |
+| `MAXBOT_BASE_URL` | `base_url` | `Api::API_BASE_URL` | Базовый URL Max Bot API |
+| `MAXBOT_API_VERSION` | `api_version` | `null` | Версия API (напр. `v1`) |
+| `MAXBOT_TIMEOUT` | `timeout` | `10` | Таймаут HTTP-запроса, сек |
+| `MAXBOT_CONNECT_TIMEOUT` | `connect_timeout` | `5` | Таймаут соединения, сек |
+| `MAXBOT_READ_TIMEOUT` | `read_timeout` | `10` | Таймаут чтения, сек |
+| `MAXBOT_POLLING_TIMEOUT` | `polling.timeout` | `90` | Таймаут long polling `getUpdates` (0–90), сек |
+| `MAXBOT_LOGGING_ENABLED` | `logging.enabled` | `false` | Включить детальное логирование запросов/ответов API |
+| `MAXBOT_LOGGING_CHANNEL` | `logging.channel` | `null` | Имя канала из `config/logging.php`; `null` — дефолтный логгер приложения. Действует только при `MAXBOT_LOGGING_ENABLED=true` |
+
+#### Логирование
+
+При `MAXBOT_LOGGING_ENABLED=true` пакет пишет детальные логи API-запросов.
+Укажите `MAXBOT_LOGGING_CHANNEL=maxbot`, чтобы направить их в отдельный канал —
+определите его в своём `config/logging.php`:
+
+```php
+'channels' => [
+    'maxbot' => [
+        'driver' => 'daily',
+        'path' => storage_path('logs/maxbot.log'),
+        'level' => 'debug',
+        'days' => 14,
+    ],
+],
+```
+
+Уровень фильтрации задаётся в конфиге канала (`level`), а не пакетом.
+Если канал с указанным именем не определён, Laravel выбросит
+`InvalidArgumentException: Log [maxbot] is not defined` при первом обращении.
+
+> **Обновление с предыдущих версий:** если у вас опубликован `config/maxbot.php`,
+> добавьте ключ `'channel' => env('MAXBOT_LOGGING_CHANNEL')` в секцию `logging`
+> вручную (или удалите файл и переопубликуйте конфиг командой `vendor:publish`).
+> Laravel mergeConfigFrom заменяет вложенные секции опубликованного конфига
+> целиком, поэтому новый ключ `channel` не появится автоматически.
+
+> Удалено: `MAXBOT_LOGGING_LEVEL` — настройка никогда не работала; используйте `level` в конфиге канала.
 
 ### Использование
 
@@ -487,6 +670,15 @@ MaxBot::sendUserMessage(123456, 'Hello from Laravel!');
 
 // Получение обновления
 $updates = MaxBot::getUpdates();
+
+// Работа с комментариями к постам в каналах
+MaxBot::sendComment('mid.post', 'Первый комментарий!');
+$comments = MaxBot::getComments('mid.post');
+
+// Установка команд бота (замена депрекированного editBotInfo)
+MaxBot::editBotCommands([
+    new BotCommand('start', 'Запустить бота'),
+]);
 ```
 
 ### Artisan команды
@@ -539,6 +731,22 @@ class WebhookController extends Controller
             // ...
         });
 
+        // Обработчики комментариев к постам в каналах
+        $botManager->onCommentCreated(function (CommentCreatedUpdate $update) {
+            // ...
+        });
+        $botManager->onCommentEdited(function (CommentEditedUpdate $update) {
+            // ...
+        });
+        $botManager->onCommentRemoved(function (CommentRemovedUpdate $update) {
+            // ...
+        });
+
+        // Обработчик изменения прав бота-администратора
+        $botManager->onBotAdminPermissionsChanged(function (BotAdminPermissionsChangedUpdate $update) {
+            // ...
+        });
+
         // Using Laravel container bindings
         $botManager->onMessageCreated(MessageHandler::class);
         $botManager->onCommand('help', HelpCommandHandler::class);
@@ -548,15 +756,35 @@ class WebhookController extends Controller
 }
 ```
 
-Добавьте маршрут в  `routes/web.php`:
+Добавьте маршрут в `routes/web.php`. Обязательно исключите его из CSRF-проверки —
+MAX не отправляет CSRF-токен, поэтому без исключения каждый запрос вебхука будет
+отклонён с ошибкой 419:
 
 ```php
-Route::post('/bot/webhook', [WebhookController::class, 'handle']);
+use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
+
+Route::post('/bot/webhook', [WebhookController::class, 'handle'])
+    ->withoutMiddleware(VerifyCsrfToken::class);
 ```
+
+Либо разместите маршрут в `routes/api.php` — там CSRF-middleware не применяется.
 
 ### Long Polling
 
-Создайте artisan команду для получения long polling обновлений:
+Пакет поставляет готовую artisan-команду для long polling:
+
+```bash
+# Запуск с настройками по умолчанию (timeout из maxbot.polling.timeout или 90)
+php artisan maxbot:polling:start
+
+# С указанием таймаута
+php artisan maxbot:polling:start --timeout=30
+
+# Только определённые типы обновлений
+php artisan maxbot:polling:start --types=message_created --types=message_callback
+```
+
+При необходимости напишите свою команду:
 
 ```php
 use Illuminate\Console\Command;

@@ -16,7 +16,9 @@ use BushlanovDev\MaxMessengerBot\Laravel\MaxBotServiceProvider;
 use BushlanovDev\MaxMessengerBot\LongPollingHandler;
 use BushlanovDev\MaxMessengerBot\ModelFactory;
 use BushlanovDev\MaxMessengerBot\UpdateDispatcher;
+use BushlanovDev\MaxMessengerBot\WebApp\InitDataValidator;
 use BushlanovDev\MaxMessengerBot\WebhookHandler;
+use Illuminate\Log\LogManager;
 use Illuminate\Support\Facades\Artisan;
 use InvalidArgumentException;
 use LogicException;
@@ -40,6 +42,7 @@ use ReflectionClass;
 #[UsesClass(UpdateDispatcher::class)]
 #[UsesClass(MaxBotManager::class)]
 #[UsesClass(WebhookHandler::class)]
+#[UsesClass(InitDataValidator::class)]
 #[UsesClass(ModelFactory::class)]
 final class MaxBotServiceProviderTest extends TestCase
 {
@@ -91,6 +94,19 @@ final class MaxBotServiceProviderTest extends TestCase
     }
 
     #[Test]
+    public function itThrowsExceptionWhenAccessTokenIsMissingForInitDataValidator(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'Max Bot access token is not configured. Please set MAXBOT_ACCESS_TOKEN in your .env file.'
+        );
+
+        $this->app['config']->set('maxbot.access_token', null);
+
+        $this->app->make(InitDataValidator::class);
+    }
+
+    #[Test]
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function itThrowsExceptionWhenGuzzleIsMissing(): void
@@ -128,6 +144,8 @@ final class MaxBotServiceProviderTest extends TestCase
             'maxbot.webhook alias' => ['maxbot.webhook', WebhookHandler::class],
             'LongPollingHandler::class' => [LongPollingHandler::class, LongPollingHandler::class],
             'maxbot.polling alias' => ['maxbot.polling', LongPollingHandler::class],
+            'InitDataValidator::class' => [InitDataValidator::class, InitDataValidator::class],
+            'maxbot.webapp.validator alias' => ['maxbot.webapp.validator', InitDataValidator::class],
             'MaxBotManager::class' => [MaxBotManager::class, MaxBotManager::class],
             'maxbot.manager alias' => ['maxbot.manager', MaxBotManager::class],
         ];
@@ -150,6 +168,7 @@ final class MaxBotServiceProviderTest extends TestCase
             'ClientApiInterface' => [ClientApiInterface::class],
             'ModelFactory' => [ModelFactory::class],
             'UpdateDispatcher' => [UpdateDispatcher::class],
+            'InitDataValidator' => [InitDataValidator::class],
             'MaxBotManager' => [MaxBotManager::class],
         ];
     }
@@ -180,6 +199,30 @@ final class MaxBotServiceProviderTest extends TestCase
         $this->assertSame('test-token', $accessTokenProp->getValue($client));
         $this->assertSame('https://test.max.ru', $baseUrlProp->getValue($client));
         $this->assertSame('test-version', $apiVersionProp->getValue($client));
+    }
+
+    /**
+     * @return array<string, array{0: mixed}>
+     */
+    public static function falsyBaseUrlProvider(): array
+    {
+        return [
+            'null (MAXBOT_BASE_URL unset)' => [null],
+            'empty string' => [''],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('falsyBaseUrlProvider')]
+    public function clientFallsBackToApiBaseUrlConstantWhenBaseUrlIsFalsy(mixed $falsyBaseUrl): void
+    {
+        $this->app['config']->set('maxbot.base_url', $falsyBaseUrl);
+
+        /** @var Client $client */
+        $client = $this->app->make(ClientApiInterface::class);
+
+        $baseUrlProp = (new ReflectionClass($client))->getProperty('baseUrl');
+        $this->assertSame(Api::API_BASE_URL, $baseUrlProp->getValue($client));
     }
 
     #[Test]
@@ -364,6 +407,66 @@ final class MaxBotServiceProviderTest extends TestCase
         $this->assertSame($mockLogger, $actualLogger);
     }
 
+    #[Test]
+    public function clientIsConfiguredWithChannelLoggerWhenLoggingChannelIsConfigured(): void
+    {
+        $this->app['config']->set('maxbot.logging.enabled', true);
+        $this->app['config']->set('maxbot.logging.channel', 'maxbot');
+        $this->app['config']->set('logging.channels.maxbot', [
+            'driver' => 'single',
+            'path' => storage_path('logs/maxbot.log'),
+            'level' => 'debug',
+        ]);
+
+        /** @var Client $client */
+        $client = $this->app->make(ClientApiInterface::class);
+
+        $reflection = new ReflectionClass($client);
+        $loggerProp = $reflection->getProperty('logger');
+        $actualLogger = $loggerProp->getValue($client);
+
+        $expectedLogger = $this->app->make(LogManager::class)->channel('maxbot');
+        $this->assertSame($expectedLogger, $actualLogger);
+    }
+
+    #[Test]
+    public function webhookHandlerIsConfiguredWithChannelLoggerWhenLoggingChannelIsConfigured(): void
+    {
+        $this->app['config']->set('maxbot.logging.enabled', true);
+        $this->app['config']->set('maxbot.logging.channel', 'maxbot');
+        $this->app['config']->set('logging.channels.maxbot', [
+            'driver' => 'single',
+            'path' => storage_path('logs/maxbot.log'),
+            'level' => 'debug',
+        ]);
+
+        /** @var WebhookHandler $handler */
+        $handler = $this->app->make(WebhookHandler::class);
+
+        $reflection = new ReflectionClass($handler);
+        $loggerProp = $reflection->getProperty('logger');
+        $actualLogger = $loggerProp->getValue($handler);
+
+        $expectedLogger = $this->app->make(LogManager::class)->channel('maxbot');
+        $this->assertSame($expectedLogger, $actualLogger);
+    }
+
+    #[Test]
+    public function clientIsConfiguredWithNullLoggerWhenLoggingIsDisabledEvenWithChannel(): void
+    {
+        $this->app['config']->set('maxbot.logging.enabled', false);
+        $this->app['config']->set('maxbot.logging.channel', 'maxbot');
+
+        /** @var Client $client */
+        $client = $this->app->make(ClientApiInterface::class);
+
+        $reflection = new ReflectionClass($client);
+        $loggerProp = $reflection->getProperty('logger');
+        $actualLogger = $loggerProp->getValue($client);
+
+        $this->assertInstanceOf(NullLogger::class, $actualLogger);
+    }
+
     /**
      * @return array<string, array{0: string}>
      */
@@ -396,6 +499,7 @@ final class MaxBotServiceProviderTest extends TestCase
             UpdateDispatcher::class,
             WebhookHandler::class,
             LongPollingHandler::class,
+            InitDataValidator::class,
             MaxBotManager::class,
             'maxbot',
             'maxbot.api',
@@ -403,6 +507,7 @@ final class MaxBotServiceProviderTest extends TestCase
             'maxbot.dispatcher',
             'maxbot.webhook',
             'maxbot.polling',
+            'maxbot.webapp.validator',
             'maxbot.manager',
         ];
 

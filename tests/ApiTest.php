@@ -11,7 +11,9 @@ use BushlanovDev\MaxMessengerBot\ClientApiInterface;
 use BushlanovDev\MaxMessengerBot\Enums\AttachmentType;
 use BushlanovDev\MaxMessengerBot\Enums\ChatAdminPermission;
 use BushlanovDev\MaxMessengerBot\Enums\InlineButtonType;
+use BushlanovDev\MaxMessengerBot\Enums\ChatType;
 use BushlanovDev\MaxMessengerBot\Enums\MessageFormat;
+use BushlanovDev\MaxMessengerBot\Enums\MessageLinkType;
 use BushlanovDev\MaxMessengerBot\Enums\SenderAction;
 use BushlanovDev\MaxMessengerBot\Enums\UpdateType;
 use BushlanovDev\MaxMessengerBot\Enums\UploadType;
@@ -35,6 +37,8 @@ use BushlanovDev\MaxMessengerBot\Models\Attachments\Requests\PhotoAttachmentRequ
 use BushlanovDev\MaxMessengerBot\Models\Attachments\Requests\ShareAttachmentRequest;
 use BushlanovDev\MaxMessengerBot\Models\Attachments\Requests\StickerAttachmentRequest;
 use BushlanovDev\MaxMessengerBot\Models\Attachments\Requests\VideoAttachmentRequest;
+use BushlanovDev\MaxMessengerBot\Models\BotCommand;
+use BushlanovDev\MaxMessengerBot\Models\BotCommandsInfo;
 use BushlanovDev\MaxMessengerBot\Models\BotInfo;
 use BushlanovDev\MaxMessengerBot\Models\BotPatch;
 use BushlanovDev\MaxMessengerBot\Models\Chat;
@@ -45,6 +49,9 @@ use BushlanovDev\MaxMessengerBot\Models\ChatMembersList;
 use BushlanovDev\MaxMessengerBot\Models\ChatPatch;
 use BushlanovDev\MaxMessengerBot\Models\Message;
 use BushlanovDev\MaxMessengerBot\Models\MessageBody;
+use BushlanovDev\MaxMessengerBot\Models\CommentMessage;
+use BushlanovDev\MaxMessengerBot\Models\CommentMessageBody;
+use BushlanovDev\MaxMessengerBot\Models\MessageLink;
 use BushlanovDev\MaxMessengerBot\Models\Recipient;
 use BushlanovDev\MaxMessengerBot\Models\Result;
 use BushlanovDev\MaxMessengerBot\Models\UserWithPhoto;
@@ -84,6 +91,9 @@ use RuntimeException;
 #[UsesClass(Message::class)]
 #[UsesClass(MessageBody::class)]
 #[UsesClass(Recipient::class)]
+#[UsesClass(CommentMessage::class)]
+#[UsesClass(CommentMessageBody::class)]
+#[UsesClass(MessageLink::class)]
 #[UsesClass(UserWithPhoto::class)]
 #[UsesClass(CallbackButton::class)]
 #[UsesClass(InlineKeyboardAttachmentRequestPayload::class)]
@@ -116,6 +126,8 @@ use RuntimeException;
 #[UsesClass(ChatMembersList::class)]
 #[UsesClass(ChatAdmin::class)]
 #[UsesClass(BotPatch::class)]
+#[UsesClass(BotCommand::class)]
+#[UsesClass(BotCommandsInfo::class)]
 #[UsesClass(ChatPatch::class)]
 #[UsesClass(VideoAttachmentDetails::class)]
 #[UsesClass(VideoUrls::class)]
@@ -1329,6 +1341,205 @@ final class ApiTest extends TestCase
     }
 
     #[Test]
+    public function getCommentsCallsClientWithAllParameters(): void
+    {
+        $expectedQuery = [
+            'comment_ids' => 'mid.c1,mid.c2',
+            'before' => 1678886400000,
+            'after' => 1678880000000,
+            'count' => 20,
+        ];
+        $rawResponse = ['messages' => [$this->commentData()]];
+        $expectedComments = [$this->comment()];
+
+        $this->clientMock->expects($this->once())
+            ->method('request')
+            ->with('GET', '/messages/mid.post/comments', $expectedQuery)
+            ->willReturn($rawResponse);
+
+        $this->modelFactoryMock->expects($this->once())
+            ->method('createCommentMessages')
+            ->with($rawResponse)
+            ->willReturn($expectedComments);
+
+        $result = $this->api->getComments('mid.post', ['mid.c1', 'mid.c2'], 1678886400000, 1678880000000, 20);
+
+        $this->assertSame($expectedComments, $result);
+    }
+
+    #[Test]
+    public function getCommentsOmitsEmptyParameters(): void
+    {
+        $this->clientMock->expects($this->once())
+            ->method('request')
+            ->with('GET', '/messages/mid.post/comments', [])
+            ->willReturn(['messages' => []]);
+
+        $this->modelFactoryMock->expects($this->once())
+            ->method('createCommentMessages')
+            ->willReturn([]);
+
+        $this->assertSame([], $this->api->getComments('mid.post'));
+    }
+
+    #[Test]
+    public function getCommentsTreatsEmptyCommentIdsListAsNoFilter(): void
+    {
+        $this->clientMock->expects($this->once())
+            ->method('request')
+            ->with('GET', '/messages/mid.post/comments', [])
+            ->willReturn(['messages' => []]);
+
+        $this->modelFactoryMock->expects($this->once())
+            ->method('createCommentMessages')
+            ->willReturn([]);
+
+        $this->assertSame([], $this->api->getComments('mid.post', []));
+    }
+
+    #[Test]
+    public function getCommentByIdRequestsTheSingleComment(): void
+    {
+        $expectedComment = $this->comment();
+
+        $this->clientMock->expects($this->once())
+            ->method('request')
+            ->with('GET', '/messages/mid.post/comments/mid.comment')
+            ->willReturn($this->commentData());
+
+        $this->modelFactoryMock->expects($this->once())
+            ->method('createCommentMessage')
+            ->with($this->commentData())
+            ->willReturn($expectedComment);
+
+        $this->assertSame($expectedComment, $this->api->getCommentById('mid.post', 'mid.comment'));
+    }
+
+    #[Test]
+    public function sendCommentPostsNewCommentBody(): void
+    {
+        $link = new MessageLink(MessageLinkType::Reply, 'mid.other');
+        $rawResponse = ['message' => $this->commentData()];
+        $expectedComment = $this->comment();
+
+        $this->clientMock->expects($this->once())
+            ->method('request')
+            ->with(
+                'POST',
+                '/messages/mid.post/comments',
+                ['disable_link_preview' => true],
+                ['text' => 'Nice post', 'format' => 'markdown', 'link' => $link],
+            )
+            ->willReturn($rawResponse);
+
+        $this->modelFactoryMock->expects($this->once())
+            ->method('createCommentMessageFromSendResponse')
+            ->with($rawResponse)
+            ->willReturn($expectedComment);
+
+        $result = $this->api->sendComment('mid.post', 'Nice post', MessageFormat::Markdown, $link, true);
+
+        $this->assertSame($expectedComment, $result);
+    }
+
+    #[Test]
+    public function sendCommentOmitsDisableLinkPreviewWhenFalse(): void
+    {
+        $this->clientMock->expects($this->once())
+            ->method('request')
+            ->with('POST', '/messages/mid.post/comments', [], ['text' => 'Nice post'])
+            ->willReturn(['message' => $this->commentData()]);
+
+        $this->modelFactoryMock->expects($this->once())
+            ->method('createCommentMessageFromSendResponse')
+            ->willReturn($this->comment());
+
+        $this->api->sendComment('mid.post', 'Nice post');
+    }
+
+    #[Test]
+    public function editCommentPutsNewTextForTheComment(): void
+    {
+        $expectedResult = new Result(true, null);
+
+        $this->clientMock->expects($this->once())
+            ->method('request')
+            ->with('PUT', '/messages/mid.post/comments', ['comment_id' => 'mid.comment'], ['text' => 'Edited'])
+            ->willReturn(['success' => true]);
+
+        $this->modelFactoryMock->expects($this->once())
+            ->method('createResult')
+            ->with(['success' => true])
+            ->willReturn($expectedResult);
+
+        $this->assertSame($expectedResult, $this->api->editComment('mid.post', 'mid.comment', 'Edited'));
+    }
+
+    #[Test]
+    public function sendCommentWithoutAnyFieldThrowsInvalidArgumentException(): void
+    {
+        $this->clientMock->expects($this->never())->method('request');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('At least one of $text, $format or $link must be provided');
+
+        $this->api->sendComment('mid.post');
+    }
+
+    #[Test]
+    public function editCommentWithoutAnyFieldThrowsInvalidArgumentException(): void
+    {
+        $this->clientMock->expects($this->never())->method('request');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('At least one of $text, $format or $link must be provided');
+
+        $this->api->editComment('mid.post', 'mid.comment');
+    }
+
+    #[Test]
+    public function deleteCommentDeletesByCommentId(): void
+    {
+        $expectedResult = new Result(true, null);
+
+        $this->clientMock->expects($this->once())
+            ->method('request')
+            ->with('DELETE', '/messages/mid.post/comments', ['comment_id' => 'mid.comment'])
+            ->willReturn(['success' => true]);
+
+        $this->modelFactoryMock->expects($this->once())
+            ->method('createResult')
+            ->with(['success' => true])
+            ->willReturn($expectedResult);
+
+        $this->assertSame($expectedResult, $this->api->deleteComment('mid.post', 'mid.comment'));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function commentData(): array
+    {
+        return [
+            'timestamp' => 1,
+            'body' => ['mid' => 'mid.comment', 'seq' => 1, 'text' => 'Nice post'],
+            'recipient' => ['chat_type' => 'channel', 'chat_id' => -100, 'post_id' => 'mid.post'],
+        ];
+    }
+
+    private function comment(): CommentMessage
+    {
+        return new CommentMessage(
+            1,
+            new Recipient(ChatType::Channel, null, -100, 'mid.post'),
+            new CommentMessageBody('mid.comment', 1, 'Nice post', null),
+            null,
+            null,
+            null,
+        );
+    }
+
+    #[Test]
     public function getMessagesReturnsEmptyArrayForEmptyResponse(): void
     {
         $chatId = 54321;
@@ -1757,6 +1968,31 @@ final class ApiTest extends TestCase
     }
 
     #[Test]
+    public function answerOnCallbackCanDisableLinkPreview(): void
+    {
+        $expectedResult = new Result(true, null);
+
+        $this->clientMock
+            ->expects($this->once())
+            ->method('request')
+            ->with(
+                'POST',
+                '/answers',
+                ['callback_id' => 'cb.123.abc', 'disable_link_preview' => true],
+                ['message' => ['text' => 'See https://dev.max.ru', 'notify' => true]],
+            )
+            ->willReturn(['success' => true]);
+
+        $this->modelFactoryMock
+            ->expects($this->once())
+            ->method('createResult')
+            ->willReturn($expectedResult);
+
+        $result = $this->api->answerOnCallback('cb.123.abc', text: 'See https://dev.max.ru', disableLinkPreview: true);
+        $this->assertSame($expectedResult, $result);
+    }
+
+    #[Test]
     public function answerOnCallbackWithMessageEdit(): void
     {
         $callbackId = 'cb.456.def';
@@ -1881,6 +2117,58 @@ final class ApiTest extends TestCase
 
         $result = $this->api->editMessage($messageId, attachments: []);
         $this->assertSame($expectedResult, $result);
+    }
+
+    #[Test]
+    public function editBotCommandsSendsCommandsToDedicatedEndpoint(): void
+    {
+        $rawResponseData = [
+            'commands' => [
+                ['name' => 'start', 'description' => 'Start the bot'],
+                ['name' => 'help', 'description' => null],
+            ],
+        ];
+        $expectedResult = new BotCommandsInfo([
+            new BotCommand('start', 'Start the bot'),
+            new BotCommand('help', null),
+        ]);
+
+        $this->clientMock
+            ->expects($this->once())
+            ->method('request')
+            ->with('PATCH', '/me/commands', [], $rawResponseData)
+            ->willReturn($rawResponseData);
+
+        $this->modelFactoryMock
+            ->expects($this->once())
+            ->method('createBotCommandsInfo')
+            ->with($rawResponseData)
+            ->willReturn($expectedResult);
+
+        $result = $this->api->editBotCommands([
+            new BotCommand('start', 'Start the bot'),
+            new BotCommand('help', null),
+        ]);
+
+        $this->assertSame($expectedResult, $result);
+    }
+
+    #[Test]
+    public function editBotCommandsSendsAnEmptyList(): void
+    {
+        $this->clientMock
+            ->expects($this->once())
+            ->method('request')
+            ->with('PATCH', '/me/commands', [], ['commands' => []])
+            ->willReturn(['commands' => []]);
+
+        $this->modelFactoryMock
+            ->expects($this->once())
+            ->method('createBotCommandsInfo')
+            ->with(['commands' => []])
+            ->willReturn(new BotCommandsInfo([]));
+
+        $this->api->editBotCommands([]);
     }
 
     #[Test]
